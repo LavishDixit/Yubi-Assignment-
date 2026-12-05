@@ -1,4 +1,3 @@
-"""Precision / recall / F1 per policy, with zero-division guards."""
 from __future__ import annotations
 
 from dataclasses import dataclass

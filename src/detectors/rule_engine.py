@@ -1,13 +1,3 @@
-"""Layer 1: deterministic, config-driven rule engine.
-
-Design points
-* Pure functions over immutable inputs -> same call always gives the same
-  verdict (idempotent) and violations come out in a stable order.
-* Linear-time regexes only (no nested quantifiers) so adversarial or huge
-  transcripts cannot cause catastrophic backtracking.
-* Malformed / empty input never crashes: it returns status="needs_review".
-  A call is never silently marked "clean" if nothing could be audited.
-"""
 from __future__ import annotations
 
 import re

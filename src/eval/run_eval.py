@@ -1,10 +1,3 @@
-"""Evaluate Layer 1 vs Layer 1+2 on synthetic calls, with HELD-OUT hard-tier phrasing.
-
-    python -m src.eval.run_eval --train 6000 --test 5000
-
-Train and test calls use different seeds AND disjoint hard-tier phrase sets, so
-Layer 2 is scored on wording it never saw during training.
-"""
 from __future__ import annotations
 
 import argparse
