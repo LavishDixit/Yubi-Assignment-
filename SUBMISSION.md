@@ -3,7 +3,7 @@
 **Candidate Name:** Lavish Dixit
 **Institution & Roll Identifier:** VIT Bhopal University | 23BAI11192
 **GitHub Repository Link:** https://github.com/LavishDixit/Yubi-Assignment-
-**Target Commit Hash:** FILL_AFTER_FINAL_COMMIT (last code commit; final commit adds only this line)
+**Target Commit Hash:** 433DA781A745C35709DA973B03C9425336BFFA99 (last code commit; final commit adds only this line)
 
 ## 1. Problem Definition
 Continuously audit transcripts of autonomous voice agents (100,000 calls/day) for policy violations. A missed critical violation (asking for an OTP, threats, ignoring a do-not-call request) costs far more than a false alarm, so critical recall is the priority, and a call that could not be audited must never pass silently.
