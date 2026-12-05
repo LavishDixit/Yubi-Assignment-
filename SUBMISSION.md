@@ -3,7 +3,7 @@
 **Candidate Name:** Lavish Dixit
 **Institution & Roll Identifier:** VIT Bhopal University | 23BAI11192
 **GitHub Repository Link:** https://github.com/LavishDixit/Yubi-Assignment-
-**Target Commit Hash:** FILL_AFTER_FINAL_COMMIT
+**Target Commit Hash:** FILL_AFTER_FINAL_COMMIT (last code commit; final commit adds only this line)
 
 ## 1. Problem Definition
 Continuously audit transcripts of autonomous voice agents (100,000 calls/day) for policy violations. A missed critical violation (asking for an OTP, threats, ignoring a do-not-call request) costs far more than a false alarm, so critical recall is the priority, and a call that could not be audited must never pass silently.
@@ -36,7 +36,7 @@ Edge cases: None/empty/malformed transcripts, 500k-character turns, obfuscated c
 ## 6. Empirical Benchmarks & Performance Metrics
 Synthetic labelled calls (6,000 train, 5,000 test; hard-tier test phrases disjoint from training). Layer 1 → 1+2: hard-tier recall 0.00 → 0.56; critical recall 0.66 → 0.84. Precision/recall: credentials 1.00/1.00; returns 1.00/0.90; abuse 0.93/0.87; do-not-call 1.00/0.61; AI disclosure 0.66/1.00; recording, hours 1.00/1.00. Identical on Linux/Python 3.12 and Windows/Python 3.13.
 
-Speed (Windows, Python 3.13.11, 8 CPUs): Layer 1 2,404 calls/s (p50 0.38 ms, p99 0.94 ms); Layer 1+2 batched 958 calls/s; pipeline incl. SQLite 1,336 calls/s, so 100k calls ≈ 75 s.
+Speed (Windows, Python 3.13.11, 8 CPUs): Layer 1 2,404 calls/s (p50 0.38 ms, p99 0.94 ms); Layer 1+2 batched 958 calls/s; pipeline incl. SQLite 279–1,336 calls/s across runs (machine load), so 100k calls ≈ 75–360 s.
 
 Layer 3: no API key, so the judge never ran; 12.9% of calls (≈12,900 per 100k) would be escalated, nearly all P01 verifications. Judge accuracy is unmeasured (tested only with a fake transport).
 
@@ -55,4 +55,4 @@ Tool: Claude (Anthropic) for design, code and review; I ran everything locally a
 2. The first evaluation used one hard-phrase list for train and test, inflating recall; I split them.
 3. scikit-learn 1.9.1 has no Python 3.12 wheel, so Docker would fail; checking wheels led to 1.7.2.
 4. Assumed threads would scale; benchmarks showed a slowdown (GIL), so I added a process executor.
-5. The AI claimed a mock judge would raise do-not-call recall. Tracing showed those requests are never detected, so the judge is never reached; Layer 3 became escalation plus safe fallback, with no accuracy claim.
+5. The AI claimed a mock judge would raise do-not-call recall; tracing showed those requests are never detected, so Layer 3 became escalation plus safe fallback, with no accuracy claim.
