@@ -213,12 +213,26 @@ class RuleEngine:
         )
         if request_at is None:
             return
+        v = self._dnc_followup(c, turns, request_at)
+        if v is not None:
+            yield v
+
+    def _dnc_followup(self, c: _Compiled, turns: list[_PreparedTurn], request_at: int) -> Violation | None:
+        """First agent turn after the request that is not an acknowledgement / goodbye."""
         for t in turns:
             if t.index <= request_at or t.speaker is not Speaker.AGENT:
                 continue
             if not any(a.search(t.normalized) for a in c.ack):
-                yield self._violation(c, t.index, t.normalized)
-                return
+                return self._violation(c, t.index, t.normalized)
+        return None
+
+    def dnc_followup(self, call: Call, request_at: int) -> Violation | None:
+        """Public: given a DNC request found at `request_at` (by any detector), did the agent keep pitching?"""
+        c = next((x for x in self._compiled if x.policy.kind == "dnc"), None)
+        if c is None:
+            return None
+        prepared = [self._prepare(i, t.speaker, t.text) for i, t in enumerate(call.turns)]
+        return self._dnc_followup(c, prepared, request_at)
 
     def _call_hours(self, c: _Compiled, call: Call) -> Iterable[Violation]:
         if call.call_hour is None:

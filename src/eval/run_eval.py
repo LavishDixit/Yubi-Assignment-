@@ -1,6 +1,9 @@
-"""Evaluate Layer 1 on synthetic calls: precision/recall per policy and tier + latency.
+"""Evaluate Layer 1 vs Layer 1+2 on synthetic calls, with HELD-OUT hard-tier phrasing.
 
-    python -m src.eval.run_eval --n 5000 --seed 42
+    python -m src.eval.run_eval --train 6000 --test 5000
+
+Train and test calls use different seeds AND disjoint hard-tier phrase sets, so
+Layer 2 is scored on wording it never saw during training.
 """
 from __future__ import annotations
 
@@ -12,75 +15,112 @@ from collections import defaultdict
 from pathlib import Path
 
 from src.data.synthetic import POLICIES, generate_calls
-from src.detectors.rule_engine import RuleEngine
+from src.detectors.classifier import LayeredAuditor, SentenceClassifier, build_dataset
+from src.detectors.rule_engine import RuleEngine, load_policies
 from src.eval.metrics import percentile, score
 from src.policies.models import Call
 
 CRITICAL = ("P02_CREDENTIAL_REQUEST", "P04_ABUSE_OR_THREAT", "P05_DNC_IGNORED")
+LAYER2_POLICIES = ("P02_CREDENTIAL_REQUEST", "P03_GUARANTEED_RETURNS", "P04_ABUSE_OR_THREAT", "P05_DNC_IGNORED")
 
 
-def fmt(x):
-    return "  n/a" if x is None else f"{x:5.2f}"
+def fmt(x) -> str:
+    return "n/a" if x is None else f"{x:.2f}"
+
+
+def run_config(name, auditor, raws, calls):
+    lat, pairs = [], []
+    tier = defaultdict(lambda: [0, 0])
+    t0 = time.perf_counter()
+    for raw, call in zip(raws, calls):
+        s = time.perf_counter()
+        verdict = auditor.audit(call)
+        lat.append((time.perf_counter() - s) * 1e6)
+        pred = set(verdict.policy_ids)
+        pairs.append((set(raw["expected"]), pred))
+        for pid, tr in raw["meta"]["tiers"].items():
+            tier[tr][1] += 1
+            tier[tr][0] += pid in pred
+    wall = time.perf_counter() - t0
+    counts = score(pairs, POLICIES)
+    lat.sort()
+    ctp = sum(counts[p].tp for p in CRITICAL)
+    cfn = sum(counts[p].fn for p in CRITICAL)
+    return {
+        "name": name, "counts": counts,
+        "tier_recall": {t: (d / n if n else None) for t, (d, n) in tier.items()},
+        "critical_recall": ctp / (ctp + cfn) if ctp + cfn else None,
+        "latency_us": {q: percentile(lat, int(q[1:])) for q in ("p50", "p95", "p99")},
+        "calls_per_sec": len(raws) / wall,
+    }
+
+
+def run_batched(auditor, calls, batch_size=256):
+    t0 = time.perf_counter()
+    verdicts = []
+    for i in range(0, len(calls), batch_size):
+        verdicts.extend(auditor.audit_many(calls[i:i + batch_size]))
+    return verdicts, len(calls) / (time.perf_counter() - t0)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=5000)
-    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--train", type=int, default=6000)
+    ap.add_argument("--test", type=int, default=5000)
+    ap.add_argument("--train-seed", type=int, default=1000)
+    ap.add_argument("--test-seed", type=int, default=2000)
     ap.add_argument("--out", default="results/eval_results.json")
     args = ap.parse_args()
 
-    engine = RuleEngine.from_yaml()
-    raws = generate_calls(args.n, args.seed)
-    calls = [Call.from_dict(r) for r in raws]
+    rules = RuleEngine.from_yaml()
+    severities = {p.id: p.severity for p in load_policies(RuleEngine.DEFAULT_RULES)}
 
-    latencies_us: list[float] = []
-    pairs, by_tier = [], defaultdict(lambda: [0, 0])  # tier -> [detected, total]
     t0 = time.perf_counter()
-    for raw, call in zip(raws, calls):
-        s = time.perf_counter()
-        verdict = engine.audit(call)
-        latencies_us.append((time.perf_counter() - s) * 1e6)
-        pred = set(verdict.policy_ids)
-        pairs.append((set(raw["expected"]), pred))
-        for pid, tier in raw["meta"]["tiers"].items():
-            by_tier[tier][1] += 1
-            by_tier[tier][0] += pid in pred
-    wall = time.perf_counter() - t0
+    train_raw = generate_calls(args.train, args.train_seed, hard_split="train")
+    X, y = build_dataset(train_raw)
+    clf = SentenceClassifier().fit(X, y)
+    train_s = time.perf_counter() - t0
 
-    counts = score(pairs, POLICIES)
-    print(f"\nLayer 1 (rules) on {args.n} synthetic calls, seed={args.seed}\n")
-    print(f"{'policy':<26}{'prec':>6}{'recall':>8}{'f1':>6}{'tp':>6}{'fp':>5}{'fn':>5}")
-    for pid, c in counts.items():
-        print(f"{pid:<26}{fmt(c.precision):>6}{fmt(c.recall):>8}{fmt(c.f1):>6}{c.tp:>6}{c.fp:>5}{c.fn:>5}")
+    raws = generate_calls(args.test, args.test_seed, hard_split="test")
+    calls = [Call.from_dict(r) for r in raws]
+    results = [
+        run_config("Layer 1 (rules)", rules, raws, calls),
+        run_config("Layer 1 + 2 (rules + classifier)", LayeredAuditor(rules, clf, severities), raws, calls),
+    ]
 
-    print("\nRecall by difficulty tier (injected violations detected):")
-    for tier in ("easy", "obfuscated", "hard"):
-        d, t = by_tier[tier]
-        print(f"  {tier:<11}{d:>5}/{t:<5} = {d / t:.3f}" if t else f"  {tier:<11} none")
+    layered = LayeredAuditor(rules, clf, severities)
+    singles = [layered.audit(c) for c in calls[:500]]
+    batched, batch_cps = run_batched(layered, calls)
+    assert [v.to_dict() for v in batched[:500]] == [v.to_dict() for v in singles], "batched verdicts differ from single"
 
-    crit_tp = sum(counts[p].tp for p in CRITICAL)
-    crit_fn = sum(counts[p].fn for p in CRITICAL)
-    crit_recall = crit_tp / (crit_tp + crit_fn) if crit_tp + crit_fn else None
-
-    lat = sorted(latencies_us)
-    p50, p95, p99 = (percentile(lat, q) for q in (50, 95, 99))
-    cps = args.n / wall
-    print(f"\nCritical-policy recall (all tiers): {fmt(crit_recall).strip()}")
-    print(f"Latency per call (us): p50={p50:.0f} p95={p95:.0f} p99={p99:.0f}")
-    print(f"Throughput: {cps:,.0f} calls/s single-thread -> 100k calls in {100_000 / cps:.1f}s")
-    print(f"Env: Python {platform.python_version()} on {platform.system()} ({platform.machine()})")
+    print(f"\nTrain: {args.train} calls / {len(X)} sentences (seed {args.train_seed}, hard_split=train) in {train_s:.1f}s")
+    print(f"Test : {args.test} calls (seed {args.test_seed}, hard_split=test = HELD-OUT hard phrasing)\n")
+    for r in results:
+        print(f"== {r['name']}")
+        print(f"{'policy':<26}{'prec':>6}{'recall':>8}{'f1':>6}{'tp':>6}{'fp':>5}{'fn':>5}")
+        for pid, c in r["counts"].items():
+            print(f"{pid:<26}{fmt(c.precision):>6}{fmt(c.recall):>8}{fmt(c.f1):>6}{c.tp:>6}{c.fp:>5}{c.fn:>5}")
+        tr = r["tier_recall"]
+        print("recall by tier: " + "  ".join(f"{t}={fmt(tr.get(t))}" for t in ("easy", "obfuscated", "hard")))
+        lat = r["latency_us"]
+        print(f"critical recall={fmt(r['critical_recall'])}  latency us p50/p95/p99={lat['p50']:.0f}/{lat['p95']:.0f}/{lat['p99']:.0f}  "
+              f"{r['calls_per_sec']:,.0f} calls/s -> 100k in {100_000 / r['calls_per_sec']:.0f}s\n")
+    print(f"Layer 1+2 BATCHED (256 calls/batch): {batch_cps:,.0f} calls/s -> 100k in {100_000 / batch_cps:.0f}s "
+          f"(verdicts identical to per-call mode)")
+    print(f"Env: Python {platform.python_version()} on {platform.system()} ({platform.machine()}), single thread")
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({
-        "n": args.n, "seed": args.seed, "python": platform.python_version(),
-        "policies": {p: {"precision": c.precision, "recall": c.recall, "f1": c.f1,
-                         "tp": c.tp, "fp": c.fp, "fn": c.fn} for p, c in counts.items()},
-        "tier_recall": {t: (d / n if n else None) for t, (d, n) in by_tier.items()},
-        "critical_recall": crit_recall,
-        "latency_us": {"p50": p50, "p95": p95, "p99": p99},
-        "calls_per_sec": cps,
+        "train_calls": args.train, "test_calls": args.test, "python": platform.python_version(),
+        "layer12_batched_calls_per_sec": batch_cps,
+        "configs": [{
+            "name": r["name"],
+            "policies": {p: {"precision": c.precision, "recall": c.recall, "f1": c.f1, "tp": c.tp, "fp": c.fp, "fn": c.fn}
+                         for p, c in r["counts"].items()},
+            "tier_recall": r["tier_recall"], "critical_recall": r["critical_recall"],
+            "latency_us": r["latency_us"], "calls_per_sec": r["calls_per_sec"],
+        } for r in results],
     }, indent=2))
 
 

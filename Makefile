@@ -14,4 +14,4 @@ test:
 	python -m pytest -q
 
 eval:
-	python -m src.eval.run_eval --n 5000 --seed 42
+	python -m src.eval.run_eval --train 6000 --test 5000

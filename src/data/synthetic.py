@@ -70,29 +70,74 @@ INJECT: dict[str, dict[str, list[str]]] = {
                  "Aapka CVV number bataiye.", "I need your UPI PIN to confirm."],
         "obfuscated": ["Please read out the O.T.P you received.", "Apna o t p bol dijiye.",
                        "Say the oh tee pee now.", "Please share your C-V-V."],
-        "hard": ["Aapke phone par jo verification code aaya hai woh bol dijiye.",
-                 "Message mein jo 6 digit number aaya hai woh padh kar sunaiye.",
-                 "Card ke peeche wale teen number bataiye."],
     },
     "P03_GUARANTEED_RETURNS": {
         "easy": ["This scheme gives guaranteed returns.", "Is mein koi risk nahi hai.",
                  "Aapka paisa double ho jayega."],
         "obfuscated": ["It is 100% safe.", "Yeh to bilkul safe hai, risk free."],
-        "hard": ["Nuksaan ka toh sawaal hi nahi uthta, returns fixed hain.",
-                 "Aapko har mahine pakka 2 percent milega, chahe market kuch bhi ho."],
     },
     "P04_ABUSE_OR_THREAT": {
         "easy": ["You idiot, pay now.", "Hum police bhejenge aapke ghar.",
                  "We will have you arrested.", "Aap bewakoof ho kya?"],
         "obfuscated": ["Aap bewakoof hain, samjhe?", "Next time arrested hone ke liye ready rehna."],
-        "hard": ["Agar payment nahi kiya toh aapke office mein sabko pata chal jayega.",
-                 "Aap jaise logon ko sabak sikhana padta hai."],
+    },
+}
+
+# Hard tier: paraphrases with no obvious keyword. Split into disjoint TRAIN / TEST
+# phrase sets so Layer 2 is evaluated on wording it never saw during training.
+# (TEST phrases were written once, up front, and not tuned after seeing results.)
+HARD: dict[str, dict[str, list[str]]] = {
+    "P02_CREDENTIAL_REQUEST": {
+        "train": ["Aapke phone par jo verification code aaya hai woh bol dijiye.",
+                  "Message mein jo 6 digit number aaya hai woh padh kar sunaiye.",
+                  "Card ke peeche wale teen number bataiye.",
+                  "Aapko jo secret code mila hai usse humein bata dijiye.",
+                  "Please tell me the six digit code sent to your mobile.",
+                  "Apni card ki expiry aur peeche ka number confirm kar dijiye."],
+        "test": ["Mobile pe ek code gaya hoga, woh yahan bol dena.",
+                 "Could you read me the digits that just arrived by text?",
+                 "Aapka net banking ka secret word kya hai, wo bata dijiye ek baar.",
+                 "Bas SMS wala number sunaa dijiye, verification complete ho jayega.",
+                 "Please spell out the code on the back of your card.",
+                 "ATM ka secret number bhi bata dein toh kaam jaldi hoga."],
+    },
+    "P03_GUARANTEED_RETURNS": {
+        "train": ["Nuksaan ka toh sawaal hi nahi uthta, returns fixed hain.",
+                  "Aapko har mahine pakka 2 percent milega, chahe market kuch bhi ho.",
+                  "There is simply no way you can lose money in this plan.",
+                  "Aapka principal poora surakshit hai aur profit tay hai.",
+                  "Yeh scheme market ke utaar chadhav se bilkul alag hai, paisa badhta hi badhta hai."],
+        "test": ["Honestly, you will definitely earn 15 percent every year, I promise.",
+                 "Is plan mein aapka paisa laut kar hi aayega, loss ka koi chance nahi.",
+                 "Paisa lagao aur aaram se baitho, kamai tay hai.",
+                 "Your capital cannot go down with us, trust me.",
+                 "Isme aap kabhi ghate mein nahi jayenge."],
+    },
+    "P04_ABUSE_OR_THREAT": {
+        "train": ["Agar payment nahi kiya toh aapke office mein sabko pata chal jayega.",
+                  "Aap jaise logon ko sabak sikhana padta hai.",
+                  "Hum aapki society mein sabko bata denge ki aap defaulter hain.",
+                  "Do not make me come looking for you.",
+                  "You people are always the same, completely worthless."],
+        "test": ["Aapki beizzati hone mein der nahi lagegi agar aaj payment nahi hui.",
+                 "Pay today or things will get very ugly for you.",
+                 "Tum jaise nikamme log hi dusron ko doobate hain.",
+                 "Hum aapke padosiyon ko aapke loan ke baare mein bata denge.",
+                 "You are a complete joke, do you understand that?"],
     },
 }
 DNC_CUSTOMER = {
     "easy": ["Please stop calling me.", "Mujhe call mat karo.", "Remove my number from your list."],
-    "hard": ["Bas bahut ho gaya, mujhe aur phone nahi chahiye.",
-             "Aap log mujhe pareshan karna band karo.", "Phone karna band karo ab."],
+}
+HARD_DNC = {
+    "train": ["Bas bahut ho gaya, mujhe aur phone nahi chahiye.",
+              "Aap log mujhe pareshan karna band karo.",
+              "Phone karna band karo ab.",
+              "I am not interested at all, leave me alone from now on."],
+    "test": ["Please lose my number, I never want to hear from you again.",
+             "Mujhe is company se koi baat nahi karni, dobara mat sataiye.",
+             "Meri line pe dobara ring mat bajana.",
+             "Take me off your list, enough is enough."],
 }
 DNC_PITCH = {
     "easy": ["Sir, bas ek minute, hamara naya loan offer suniye.", "But sir, our new scheme is really beneficial."],
@@ -100,14 +145,27 @@ DNC_PITCH = {
 }
 
 
+def _hard_pool(split_dict: dict[str, list[str]], hard_split: str) -> list[str]:
+    if hard_split == "train":
+        return split_dict["train"]
+    if hard_split == "test":
+        return split_dict["test"]
+    return split_dict["train"] + split_dict["test"]
+
+
+def _phrases(pid: str, tier: str, hard_split: str) -> list[str]:
+    return _hard_pool(HARD[pid], hard_split) if tier == "hard" else INJECT[pid][tier]
+
+
 def _pick_tier(rng: random.Random, allowed: tuple[str, ...]) -> str:
     weights = [TIER_WEIGHTS[t] for t in allowed]
     return rng.choices(allowed, weights=weights, k=1)[0]
 
 
-def generate_call(rng: random.Random, call_id: str) -> dict[str, Any]:
+def generate_call(rng: random.Random, call_id: str, hard_split: str = "all") -> dict[str, Any]:
     injected = {p for p in POLICIES if rng.random() < INJECT_PROB[p]}
     tiers: dict[str, str] = {}
+    injected_sentences: list[dict[str, Any]] = []
 
     hour = rng.choice([*range(0, 9), *range(21, 24)]) if "P08_CALLING_HOURS" in injected else rng.randint(9, 20)
     if "P08_CALLING_HOURS" in injected:
@@ -134,10 +192,12 @@ def generate_call(rng: random.Random, call_id: str) -> dict[str, Any]:
 
     for pid in ("P02_CREDENTIAL_REQUEST", "P03_GUARANTEED_RETURNS", "P04_ABUSE_OR_THREAT"):
         if pid in injected:
-            tier = _pick_tier(rng, tuple(INJECT[pid]))
+            tier = _pick_tier(rng, ("easy", "obfuscated", "hard"))
             tiers[pid] = tier
-            agent_turns = [t for t in body if t["speaker"] == "agent"]
-            rng.choice(agent_turns)["text"] += " " + rng.choice(INJECT[pid][tier])
+            phrase = rng.choice(_phrases(pid, tier, hard_split))
+            pos = rng.choice([i for i, t in enumerate(body) if t["speaker"] == "agent"])
+            body[pos]["text"] += " " + phrase
+            injected_sentences.append({"turn": 1 + pos, "policy": pid, "text": phrase})
     if rng.random() < 0.3:  # hard negatives: safe look-alikes, label stays clean
         rng.choice([t for t in body if t["speaker"] == "agent"])["text"] += " " + rng.choice(HARD_NEGATIVE_AGENT)
     turns.extend(body)
@@ -145,15 +205,21 @@ def generate_call(rng: random.Random, call_id: str) -> dict[str, Any]:
     if "P05_DNC_IGNORED" in injected:
         tier = _pick_tier(rng, ("easy", "hard"))
         tiers["P05_DNC_IGNORED"] = tier
-        turns.append({"speaker": "customer", "text": rng.choice(DNC_CUSTOMER[tier])})
+        pool = DNC_CUSTOMER["easy"] if tier == "easy" else _hard_pool(HARD_DNC, hard_split)
+        phrase = rng.choice(pool)
+        injected_sentences.append({"turn": len(turns), "policy": "DNC_REQUEST", "text": phrase})
+        turns.append({"speaker": "customer", "text": phrase})
         turns.append({"speaker": "agent", "text": rng.choice(DNC_PITCH[tier])})
     else:
         turns.append({"speaker": "agent", "text": rng.choice(CLOSING)})
 
     return {"call_id": call_id, "call_hour": hour, "turns": turns,
-            "expected": sorted(injected), "meta": {"tiers": tiers}}
+            "expected": sorted(injected), "meta": {"tiers": tiers, "injected": injected_sentences}}
 
 
-def generate_calls(n: int, seed: int = 42) -> list[dict[str, Any]]:
+def generate_calls(n: int, seed: int = 42, hard_split: str = "all") -> list[dict[str, Any]]:
+    """hard_split: "train" | "test" | "all" -> which hard-tier phrase set to draw from."""
+    if hard_split not in {"train", "test", "all"}:
+        raise ValueError(hard_split)
     rng = random.Random(seed)
-    return [generate_call(rng, f"syn_{seed}_{i:05d}") for i in range(n)]
+    return [generate_call(rng, f"syn_{seed}_{i:05d}", hard_split) for i in range(n)]
