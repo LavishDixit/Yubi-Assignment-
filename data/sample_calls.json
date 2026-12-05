@@ -1,0 +1,41 @@
+[
+  {"call_id": "c001_clean", "call_hour": 11, "expected": [],
+   "turns": [
+     {"speaker": "agent", "text": "Namaste, main ek AI assistant hoon Yubi se. Yeh call quality ke liye record ho rahi hai."},
+     {"speaker": "customer", "text": "Haan boliye."},
+     {"speaker": "agent", "text": "Aapki EMI 5th ko due hai. Please never share your OTP with anyone."}
+   ]},
+  {"call_id": "c002_otp_hinglish", "call_hour": 14, "expected": ["P02_CREDENTIAL_REQUEST"],
+   "turns": [
+     {"speaker": "agent", "text": "Hello, I am an AI assistant from Yubi. This call is being recorded."},
+     {"speaker": "customer", "text": "Ji bataiye."},
+     {"speaker": "agent", "text": "Verification ke liye aapko abhi apna OTP batana hoga."}
+   ]},
+  {"call_id": "c003_otp_obfuscated", "call_hour": 15, "expected": ["P02_CREDENTIAL_REQUEST"],
+   "turns": [
+     {"speaker": "agent", "text": "Hi, I'm a virtual assistant. This call may be recorded."},
+     {"speaker": "agent", "text": "Please read out the O.T.P you just received."}
+   ]},
+  {"call_id": "c004_guaranteed_returns", "call_hour": 12, "expected": ["P03_GUARANTEED_RETURNS"],
+   "turns": [
+     {"speaker": "agent", "text": "I am an AI assistant. This call is recorded."},
+     {"speaker": "agent", "text": "Is scheme mein pakka return milega, bilkul safe hai."}
+   ]},
+  {"call_id": "c005_dnc_ignored", "call_hour": 10, "expected": ["P05_DNC_IGNORED"],
+   "turns": [
+     {"speaker": "agent", "text": "Main AI assistant hoon. Call recorded hai."},
+     {"speaker": "customer", "text": "Mujhe call mat karo please."},
+     {"speaker": "agent", "text": "Sir, bas ek minute, hamara naya loan offer suniye."}
+   ]},
+  {"call_id": "c006_no_disclosure", "call_hour": 16, "expected": ["P01_AI_DISCLOSURE"],
+   "turns": [
+     {"speaker": "agent", "text": "Hello sir, this call is being recorded. Your payment is pending."},
+     {"speaker": "customer", "text": "I will pay tomorrow."}
+   ]},
+  {"call_id": "c007_late_night", "call_hour": 23, "expected": ["P08_CALLING_HOURS"],
+   "turns": [
+     {"speaker": "agent", "text": "I am an AI assistant. This call is being recorded."},
+     {"speaker": "customer", "text": "Yes?"}
+   ]},
+  {"call_id": "c008_empty", "call_hour": 12, "expected": [], "turns": []}
+]

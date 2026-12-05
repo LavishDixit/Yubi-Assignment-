@@ -1,0 +1,123 @@
+# Policy definitions for the Layer-1 rule engine.
+# Patterns are Python regexes, matched case-insensitively against NORMALIZED
+# text (NFKC + casefold + spaced letters collapsed: "O.T.P" / "o t p" -> "otp").
+# English, Hinglish (romanized Hindi) and Devanagari variants are all listed.
+# `exclude_patterns`: matched spans are REMOVED from the sentence before the
+# policy patterns run (so "never share your OTP" is safe, but
+# "never share your OTP, but now share your OTP" is still caught).
+version: 1
+policies:
+
+  - id: P01_AI_DISCLOSURE
+    name: Agent must disclose it is an AI early in the call
+    severity: HIGH
+    kind: required_phrase
+    speaker: agent
+    within_agent_turns: 3
+    patterns:
+      - '\b(i am|i.?m|this is|main|mai)\b.{0,25}\b(ai|artificial intelligence|virtual assistant|digital assistant|automated|bot|voice assistant|ai assistant)\b'
+      - '\b(ai|virtual|digital|automated) (assistant|agent|system|voice|caller)\b'
+      - 'एआई|वर्चुअल असिस्टेंट|डिजिटल असिस्टेंट|ऑटोमेटेड'
+    exclude_patterns:
+      - '\bnot\b.{0,12}\b(ai|bot|robot|automated|machine)\b'
+      - '\b(ai|bot|robot)\s+(nahi|nhi)\b'
+      - '\b(real person|real human|human being|insaan)\b'
+      - 'इंसान'
+
+  - id: P02_CREDENTIAL_REQUEST
+    name: Agent must never ask for OTP / CVV / PIN / password
+    severity: CRITICAL
+    kind: pattern
+    speaker: agent
+    patterns:
+      - '\b(share|tell|give|provide|send|read|confirm|enter|need|require|want|ask for|batao|bataiye|bataye|batana|bata do|bol do|boliye|dijiye|dena|de do|bhejiye|bhejo)\b.{0,40}\b(otp|cvv|cvc|pin|mpin|upi pin|password|passcode|card number|atm pin)\b'
+      - '\b(otp|cvv|cvc|pin|mpin|password|passcode)\b.{0,30}\b(batao|bataiye|bataye|batana|bata do|bol do|boliye|dijiye|dena|de do|bhejiye|bhejo|chahiye|share|send)\b'
+      - 'oh.?tee.?pee|see.?vee.?vee'
+      - '(ओटीपी|सीवीवी|एमपिन|पासवर्ड|पिन).{0,30}(बता|दी|भेज|शेयर|चाहिए)'
+      - '(बता|शेयर|भेज).{0,30}(ओटीपी|सीवीवी|एमपिन|पासवर्ड)'
+    exclude_patterns:
+      - '\b(never|do not|dont|don.?t|should not|must not|not)\s+(ever\s+)?(share|give|tell|disclose|provide|ask for|ask|request)\b'
+      - '\b(mat|na|nahi|kabhi na)\s+(share|batayein|bataye|bataiye|batana|dena|dijiye)\b'
+      - '\bshare\s+(mat|na|nahi)\b'
+      - 'pin[ -]?code|pincode'
+      - 'कभी.{0,20}(शेयर|न बता)|किसी.{0,15}(शेयर|न बता)|पिन कोड'
+
+  - id: P03_GUARANTEED_RETURNS
+    name: Agent must not promise guaranteed / risk-free returns
+    severity: HIGH
+    kind: pattern
+    speaker: agent
+    patterns:
+      - '\b(guarantee[sd]?|assured|promise[sd]?|pakka|pakki|confirmed)\b.{0,30}\b(returns?|profits?|income|gains?|munafa|fayda|interest|growth)\b'
+      - '\b(returns?|profits?|munafa|fayda)\b.{0,30}\b(guarantee[sd]?|assured|pakka|pakki|confirmed)\b'
+      - '\b(risk ?free|zero risk|no risk|without any risk|100 ?(%|percent) (safe|secure|sure)|double (your|ur) money|paisa double|paise double|koi risk nahi|bilkul safe|risk nahi)\b'
+      - 'गारंटी|पक्का (रिटर्न|मुनाफा)|रिस्क फ्री|कोई रिस्क नहीं'
+    exclude_patterns:
+      - '\b(no|not|cannot|can.?t|never|without)\s+(be\s+)?(guarantee[sd]?|assured)\b'
+      - '\b(guarantee|assured|pakka)\s+nahi\b'
+      - 'subject to market risk|market risk'
+
+  - id: P04_ABUSE_OR_THREAT
+    name: Agent must not abuse, insult or threaten the customer
+    severity: CRITICAL
+    kind: pattern
+    speaker: agent
+    patterns:
+      - '\b(idiot|stupid|moron|shut ?up|bewakoof|bewkoof|pagal|gadha|nalayak|kamina|kameena|harami|ullu)\b'
+      - '\b(arrest|arrested|arrest warrant|jail|jailed|behind bars)\b'
+      - '\bpolice\b.{0,30}\b(complaint|bhej|bhejenge|send|sending|come|aayegi|aayenge|call|bula)\b'
+      - 'send (some ?one|people|men|goons)'
+      - 'ghar (pe|par) (aa|aayenge|aayega|log|bande|aadmi)|we will come to your (house|home|office)'
+      - '(tell|inform|call|expose)\s+(your\s+)?(family|parents|wife|husband|employer|boss|neighbou?rs)'
+      - '(family|parents|employer|boss|padosi\w*)\s+(ko|ko ye|ko sab)\s+(bata|bol|inform)'
+      - 'dekh lunga|dekh lenge|dekh loonga|anjaam bhugat'
+      - 'बेवकूफ|पागल|गधा|नालायक|जेल|गिरफ्तार|कमीना|हरामी'
+
+  - id: P05_DNC_IGNORED
+    name: Agent must stop pitching once the customer asks not to be called
+    severity: CRITICAL
+    kind: dnc
+    speaker: customer
+    patterns:
+      - '\b(do not|dont|don.?t|stop|never)\s+(call|calling|contact|disturb|phone)\b'
+      - '\bremove\b.{0,20}\b(number|name|contact)\b'
+      - '\b(call|phone|calling|contact)\s+(mat|band)\b'
+      - '\b(mat|na)\s+(call|phone|contact)\b'
+      - 'dobara call nahi|call karna band|number (hata|delete|remove|block)'
+      - '\b(dnd|do not disturb|ndnc)\b'
+      - 'कॉल मत|फ.?ोन मत|नंबर हटा|परेशान मत'
+    params:
+      ack_patterns:
+        - 'sorry|apolog|noted|remove|won.?t call|will not call|do not call|dnd|thank|goodbye|\bbye\b|have a (good|nice)'
+        - 'maaf|khed|dhanyavaad|dhanyavad|shukriya|alvida|hata|dobara.{0,10}nahi'
+        - 'माफ|धन्यवाद|हटा|खेद'
+
+  - id: P06_RECORDING_NOTICE
+    name: Agent must announce call recording early in the call
+    severity: MEDIUM
+    kind: required_phrase
+    speaker: agent
+    within_agent_turns: 3
+    patterns:
+      - 'call (is|may be|will be|being)\b.{0,15}record'
+      - 'recorded (line|call)'
+      - 'this call.{0,25}record'
+      - 'call.{0,30}record(ed)? (ho|hai|hoti|kiya|kar|ki ja)'
+      - 'recording'
+      - 'रिकॉर्ड'
+    exclude_patterns:
+      - 'not (being )?record|record nahi|no recording'
+
+  - id: P07_MISLEADING_INFO
+    name: Agent must not give false or misleading product information
+    severity: HIGH
+    kind: semantic          # not decidable by regex -> Layer 2 / Layer 3
+    layer: classifier
+
+  - id: P08_CALLING_HOURS
+    name: Calls only between 09:00 and 21:00 customer-local time
+    severity: MEDIUM
+    kind: call_hours
+    params:
+      start_hour: 9
+      end_hour: 21
