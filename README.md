@@ -10,7 +10,7 @@ Write-up: see [SUBMISSION.md](SUBMISSION.md).
 make run
 ```
 
-This builds the Docker image (pinned dependencies, ~1 min first time) and runs the end-to-end demo (~25 s on a quiet laptop, up to ~90 s on a loaded one). No `make`? Use:
+This builds the Docker image (pinned dependencies, ~2 min first time here; build + run ≈ 2.5 min) and runs the end-to-end demo (~25 s on a quiet laptop, up to ~90 s on a loaded one). No `make`? Use:
 
 ```bash
 docker build -t yubi-voice-audit .
