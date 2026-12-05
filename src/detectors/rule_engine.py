@@ -1,3 +1,13 @@
+"""Layer 1: deterministic, config-driven rule engine.
+
+Design points
+* Pure functions over immutable inputs -> same call always gives the same
+  verdict (idempotent) and violations come out in a stable order.
+* Linear-time regexes only (no nested quantifiers) so adversarial or huge
+  transcripts cannot cause catastrophic backtracking.
+* Malformed / empty input never crashes: it returns status="needs_review".
+  A call is never silently marked "clean" if nothing could be audited.
+"""
 from __future__ import annotations
 
 import re
@@ -214,6 +224,34 @@ class RuleEngine:
                 continue
             if not any(a.search(t.normalized) for a in c.ack):
                 return self._violation(c, t.index, t.normalized)
+        return None
+
+    def _dnc_compiled(self) -> "_Compiled | None":
+        return next((x for x in self._compiled if x.policy.kind == "dnc"), None)
+
+    def dnc_request_index(self, call: Call) -> int | None:
+        """Index of the first customer turn the rules read as a do-not-call request (or None)."""
+        c = self._dnc_compiled()
+        if c is None:
+            return None
+        for i, t in enumerate(call.turns):
+            prepared = self._prepare(i, t.speaker, t.text)
+            if self._speaker_ok(c.policy, prepared) and any(c.hits(s) for s in prepared.sentences):
+                return i
+        return None
+
+    def dnc_ack_with_extra(self, call: Call, request_at: int, max_words: int) -> int | None:
+        """First agent turn after the request that passes the acknowledgement check but is longer than a
+        bare acknowledgement ("thank you sir, but let me tell you about our offer...") -> ambiguous."""
+        c = self._dnc_compiled()
+        if c is None:
+            return None
+        for i, t in enumerate(call.turns):
+            if i <= request_at or t.speaker is not Speaker.AGENT:
+                continue
+            norm = normalize(t.text)
+            if any(a.search(norm) for a in c.ack) and len(norm.split()) > max_words:
+                return i
         return None
 
     def dnc_followup(self, call: Call, request_at: int) -> Violation | None:

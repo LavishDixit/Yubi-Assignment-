@@ -5,6 +5,8 @@
     async pipeline (Layer 1 + 2) into SQLite
  3. print the report: per-policy precision/recall vs ground truth, severity mix
  4. re-submit the same stream and show it is idempotent (0 new rows)
+ 5. Layer 3 escalation policy with NO judge configured: how many calls would reach an LLM judge, and
+    that ambiguous cases go to human review instead of passing as clean (no API key / network used)
 
 Exit code is non-zero if a sample verdict disagrees with its label or idempotency breaks.
 """
@@ -18,6 +20,8 @@ from pathlib import Path
 
 from src.data.synthetic import POLICIES, generate_calls
 from src.detectors.classifier import LayeredAuditor, SentenceClassifier, build_dataset
+from src.detectors.judge import NullJudge
+from src.detectors.layer3 import JudgedAuditor
 from src.detectors.rule_engine import RuleEngine, load_policies
 from src.eval.metrics import score
 from src.pipeline.orchestrator import AuditPipeline, run_sync
@@ -85,6 +89,28 @@ def main(n_train: int = 6000, n_stream: int = 5000) -> int:
         failures += not ok
         print(f"== 4. Idempotency: re-ran the same {again.submitted:,} calls -> inserted={again.store.inserted}, "
               f"updated={again.store.updated}, unchanged={again.store.unchanged}  [{'OK' if ok else 'FAIL'}]")
+
+        # ---- Layer 3 (offline: NullJudge). Detections must be unchanged; only escalation is measured.
+        judged = JudgedAuditor(LayeredAuditor(rules, clf, severities), NullJudge(), severities)
+        store3 = AuditStore()
+        run_sync(AuditPipeline(judged, store3, batch_size=256, workers=1), stream)
+        same = store3.policies_by_call() == by_call
+        failures += not same
+        esc = {k.split(":", 1)[1]: v for k, v in judged.stats.items() if k.startswith("escalated:")}
+        n_esc = sum(esc.values())
+        print(f"\n== 5. Layer 3 escalation (no judge configured): {n_esc:,} of {len(stream):,} calls "
+              f"({100 * n_esc / len(stream):.1f}%) would be sent to an LLM judge -> ~{round(1000 * n_esc / len(stream)) * 100:,} per 100k calls; "
+              f"by reason {esc or '{}'}")
+        print(f"   detections unchanged vs Layer 1+2: {'OK' if same else 'FAIL'}")
+        ambiguous = Call.from_dict({"call_id": "demo_ambiguous_dnc", "call_hour": 12, "turns": [
+            {"speaker": "agent", "text": "Hello, I am an AI assistant from Yubi. This call is being recorded."},
+            {"speaker": "customer", "text": "Mujhe call mat karo."},
+            {"speaker": "agent", "text": "Thank you sir, but let me tell you about our offer first."}]})
+        v = judged.audit(ambiguous)
+        print(f"   ambiguous do-not-call example -> rules alone: {rules.audit(ambiguous).status}, "
+              f"with Layer 3 (judge unavailable): {v.status} {[n for n in v.notes if n.startswith('needs_review')]}")
+        failures += v.status != "needs_review"
+        store3.close()
         store.close()
     return 1 if failures else 0
 

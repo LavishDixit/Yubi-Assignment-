@@ -1,3 +1,7 @@
+"""Pipeline throughput vs worker count and batch size (includes SQLite writes).
+
+    python -m src.eval.bench_pipeline --calls 20000
+"""
 from __future__ import annotations
 
 import argparse
