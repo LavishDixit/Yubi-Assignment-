@@ -18,6 +18,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Mapping, Protocol, Sequence
 
+from src.detectors.redact import redact
 from src.policies.models import Call
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -56,7 +57,7 @@ class NullJudge:
 def build_prompt(call: Call, descriptions: Mapping[str, str], policy_ids: Sequence[str]) -> str:
     lines, used = [], 0
     for i, t in enumerate(call.turns):
-        line = f"[{i}] {t.speaker.value}: {t.text}"
+        line = f"[{i}] {t.speaker.value}: {redact(t.text)}"
         used += len(line)
         if used > MAX_TRANSCRIPT_CHARS:
             lines.append("[...transcript truncated...]")

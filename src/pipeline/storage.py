@@ -131,6 +131,15 @@ class AuditStore:
             "violations": [dict(zip(("policy_id", "severity", "detector", "turn_index", "evidence"), v)) for v in viols],
         }
 
+    def list_calls(self, statuses: tuple[str, ...] = ("violation", "needs_review"), limit: int = 50) -> list[str]:
+        """Call ids with the given statuses, most severe first."""
+        marks = ",".join("?" for _ in statuses)
+        rows = self._conn.execute(
+            f"SELECT call_id FROM verdicts WHERE status IN ({marks}) ORDER BY CASE max_severity "
+            "WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 3 ELSE 4 END, call_id LIMIT ?",
+            (*statuses, limit))
+        return [r[0] for r in rows]
+
     def policies_by_call(self) -> dict[str, set[str]]:
         out: dict[str, set[str]] = {r[0]: set() for r in self._conn.execute("SELECT call_id FROM verdicts")}
         for call_id, pid in self._conn.execute("SELECT call_id, policy_id FROM violations"):

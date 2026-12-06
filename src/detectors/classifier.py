@@ -37,6 +37,25 @@ DNC_LABEL = "DNC_REQUEST"
 AGENT_LABELS = ("P02_CREDENTIAL_REQUEST", "P03_GUARANTEED_RETURNS", "P04_ABUSE_OR_THREAT")
 DETECTOR_NAME = "classifier"
 
+# Real ASR transcripts often lack punctuation, so a whole turn can arrive as ONE long "sentence" that dilutes
+# the signal. Sentences longer than MAX_SENTENCE_WORDS are scored as overlapping word windows instead.
+# Punctuated, short sentences (the normal case) are untouched.
+WINDOW_WORDS = 10
+WINDOW_STRIDE = 5
+MAX_SENTENCE_WORDS = 14
+
+
+def window_sentence(sentence: str, max_words: int = MAX_SENTENCE_WORDS) -> list[str]:
+    words = sentence.split()
+    if len(words) <= max_words:
+        return [sentence]
+    out, k = [], 0
+    while True:
+        out.append(" ".join(words[k:k + WINDOW_WORDS]))
+        if k + WINDOW_WORDS >= len(words):
+            return out
+        k += WINDOW_STRIDE
+
 
 def build_dataset(raw_calls: Iterable[dict[str, Any]]) -> tuple[list[str], list[str]]:
     """Sentence-level (text, label) pairs from generator output + its injection metadata."""
@@ -103,10 +122,12 @@ class LayeredAuditor:
     exactly the same verdicts as calling `audit` per call.
     """
 
-    def __init__(self, rules: RuleEngine, clf: SentenceClassifier | None, severities: dict[str, Severity]):
+    def __init__(self, rules: RuleEngine, clf: SentenceClassifier | None, severities: dict[str, Severity],
+                 max_sentence_words: int = MAX_SENTENCE_WORDS):
         self.rules = rules
         self.clf = clf
         self.severities = severities
+        self.max_sentence_words = max_sentence_words  # set very large to disable windowing (for ablations)
 
     # ------------------------------------------------------------------ API
     def audit(self, call: Call) -> Verdict:
@@ -144,9 +165,9 @@ class LayeredAuditor:
         status = base.status if base.violations else "needs_review"
         return Verdict(base.call_id, status, base.violations, base.notes + (note,))
 
-    @staticmethod
-    def _items(call: Call) -> list[tuple[int, Speaker, str]]:
-        return [(i, t.speaker, s) for i, t in enumerate(call.turns) for s in split_sentences(normalize(t.text))]
+    def _items(self, call: Call) -> list[tuple[int, Speaker, str]]:
+        return [(i, t.speaker, w) for i, t in enumerate(call.turns)
+                for s in split_sentences(normalize(t.text)) for w in window_sentence(s, self.max_sentence_words)]
 
     def _violations(self, call: Call, items, preds, already: frozenset[str]) -> list[Violation]:
         found: dict[str, Violation] = {}

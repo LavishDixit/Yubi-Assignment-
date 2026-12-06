@@ -27,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--db", default="results/audit.db")
     ap.add_argument("--judge", action="store_true", help="use the LLM judge when ANTHROPIC_API_KEY is set")
     ap.add_argument("--show", type=int, default=20, help="how many flagged calls to print")
+    ap.add_argument("--report", help="also write a static HTML report to this path")
     args = ap.parse_args(argv)
 
     data = json.loads(Path(args.calls).read_text(encoding="utf-8"))
@@ -51,15 +52,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"audited {stats.submitted} calls in {stats.elapsed_s:.1f}s -> {args.db}")
     print(f"status: {s['by_status']}  severity: {s['by_max_severity']}")
     print(f"calls per policy: {s['calls_per_policy']}")
-    shown = 0
-    for row in store._conn.execute("SELECT call_id FROM verdicts WHERE status != 'clean' ORDER BY call_id"):
-        if shown >= args.show:
-            break
-        d = store.get(row[0])
+    for cid in store.list_calls(limit=args.show):
+        d = store.get(cid)
         print(f"\n{d['call_id']}: {d['status']}" + (f"  notes={d['notes']}" if d["notes"] else ""))
         for v in d["violations"]:
             print(f"  {v['severity']:<9}{v['policy_id']:<26}[{v['detector']}] {v['evidence']}")
-        shown += 1
+    if args.report:
+        from src.report import build_report
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(build_report(store), encoding="utf-8")
+        print(f"\nreport written to {args.report}")
     store.close()
     return 0
 

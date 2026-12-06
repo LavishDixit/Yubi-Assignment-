@@ -10,7 +10,7 @@ Write-up: see [SUBMISSION.md](SUBMISSION.md).
 make run
 ```
 
-This builds the Docker image (pinned dependencies, ~2 min first time here; build + run ≈ 2.5 min) and runs the end-to-end demo (~25 s on a quiet laptop, up to ~90 s on a loaded one). No `make`? Use:
+This builds the Docker image (pinned dependencies, ~2 min first time; build + run ≈ 2.5 min) and runs the end-to-end demo (~25 s on a quiet laptop, up to ~90 s on a loaded one). No `make`? Use:
 
 ```bash
 docker build -t yubi-voice-audit .
@@ -23,8 +23,10 @@ Other commands (local Python 3.12/3.13 with `pip install -r requirements.txt`):
 
 | Command | What it does |
 |---|---|
-| `python -m pytest -q` | 135 unit, edge-case and invariant tests |
-| `python -m src.cli calls.json` | audit your own JSON file of transcripts (add `--judge` for Layer 3 with an LLM) |
+| `python -m pytest -q` | 157 unit, edge-case and invariant tests |
+| `python -m src.cli calls.json --report results/report.html` | audit your own JSON file of transcripts, print flagged calls, write a static HTML report (add `--judge` for Layer 3 with an LLM) |
+| `python -m src.report --db results/audit.db` | regenerate the HTML report from a stored database |
+| `python -m src.eval.eval_labeled my_calls.json` | score the auditor on your own hand-labelled (e.g. blind) calls: per-policy precision/recall, misses, false alarms |
 | `python -m src.demo` | same as `make run`, without Docker |
 | `python -m src.eval.run_eval` | Layer 1 vs Layer 1+2 on held-out phrasing, tier-wise recall, latency |
 | `python -m src.eval.bench_pipeline --calls 20000` | throughput vs executor / workers |
@@ -40,8 +42,8 @@ transcript JSON ──► producer ──► [bounded queue] ──► batch wor
 ```
 
 - **Layer 1 – `src/detectors/rule_engine.py`, `src/policies/rules.yaml`**: config-driven regex rules (English, Hinglish, Devanagari). Text is normalised (NFKC, casefold, `O.T.P` → `otp`). Safe-context phrases such as "never share your OTP" are stripped before matching, so a warning cannot hide a request in the same sentence.
-- **Layer 2 – `src/detectors/classifier.py`**: TF-IDF (char + word n-grams) with logistic regression; adds findings, never removes rule findings.
-- **Layer 3 – `src/detectors/layer3.py`, `judge.py`**: escalates only rule-selected calls (P01 flags to verify, do-not-call replies like "thank you, but…", optional sample). A judge may add findings or retract non-critical P01; it can never retract a critical finding. No judge or low confidence → `needs_review`. Default is `NullJudge` (no network). To enable the LLM judge: set `ANTHROPIC_API_KEY` (and optionally `JUDGE_MODEL`) and use `--judge`. The LLM path is tested with a fake transport only, not against the live API; transcripts are sent to the API only for escalated calls.
+- **Layer 2 – `src/detectors/classifier.py`**: TF-IDF (char + word n-grams) with logistic regression; adds findings, never removes rule findings. Unpunctuated (ASR-style) text is scored in overlapping 10-word windows; without this, recall on text without punctuation drops sharply (hard-tier 0.12 vs 0.44 with windowing; critical 0.69 vs 0.80).
+- **Layer 3 – `src/detectors/layer3.py`, `judge.py`**: escalates only rule-selected calls (P01 flags to verify, do-not-call replies like "thank you, but…", optional sample). A judge may add findings or retract non-critical P01; it can never retract a critical finding. No judge or low confidence → `needs_review`. Default is `NullJudge` (no network). To enable the LLM judge: set `ANTHROPIC_API_KEY` (and optionally `JUDGE_MODEL`) and use `--judge`. The LLM path is tested with a fake transport only, not against the live API; only escalated calls are sent, and cards, phone numbers, emails, PAN and Aadhaar numbers are masked first (`src/detectors/redact.py`).
 - **Pipeline – `src/pipeline/orchestrator.py`, `storage.py`**: asyncio with backpressure, thread or process executor, one SQLite writer, idempotent upserts.
 - **Synthetic data – `src/data/synthetic.py`**: labelled calls with easy / obfuscated / hard tiers; hard-tier phrases are split into disjoint train and test sets.
 
@@ -57,13 +59,15 @@ transcript JSON ──► producer ──► [bounded queue] ──► batch wor
 
 ```
 src/policies/    models.py, rules.yaml
-src/detectors/   rule_engine.py, classifier.py (Layer 2 + LayeredAuditor), layer3.py, judge.py
+src/detectors/   rule_engine.py, classifier.py (Layer 2 + LayeredAuditor), layer3.py, judge.py, redact.py
 src/pipeline/    orchestrator.py, storage.py
 src/data/        synthetic.py
-src/eval/        metrics.py, run_eval.py, bench_pipeline.py
+src/eval/        metrics.py, run_eval.py, bench_pipeline.py, eval_labeled.py
 src/demo.py      end-to-end demo
 src/cli.py       audit a JSON file of calls
-tests/           rule, synthetic/metrics, Layer 2, Layer 3/judge, pipeline/storage tests
+src/report.py    static HTML report from the SQLite store
+.github/         CI: pytest + docker build + docker run
+tests/           rule, synthetic/metrics, Layer 2, Layer 3/judge, pipeline/storage, robustness/report tests
 data/            labelled sample calls
 ```
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import re
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -53,6 +54,13 @@ def run_config(name, auditor, raws, calls):
         "latency_us": {q: percentile(lat, int(q[1:])) for q in ("p50", "p95", "p99")},
         "calls_per_sec": len(raws) / wall,
     }
+
+
+def strip_punctuation(raw: dict) -> dict:
+    """ASR-style transcript: lower-case, no sentence punctuation."""
+    r = dict(raw)
+    r["turns"] = [{"speaker": t["speaker"], "text": re.sub(r"[.!?,।]", " ", t["text"]).lower()} for t in raw["turns"]]
+    return r
 
 
 def run_batched(auditor, calls, batch_size=256):
@@ -105,6 +113,17 @@ def main() -> None:
         lat = r["latency_us"]
         print(f"critical recall={fmt(r['critical_recall'])}  latency us p50/p95/p99={lat['p50']:.0f}/{lat['p95']:.0f}/{lat['p99']:.0f}  "
               f"{r['calls_per_sec']:,.0f} calls/s -> 100k in {100_000 / r['calls_per_sec']:.0f}s\n")
+    asr_raws = [strip_punctuation(r) for r in raws]
+    asr_calls = [Call.from_dict(r) for r in asr_raws]
+    asr = {
+        "no windowing": run_config("", LayeredAuditor(rules, clf, severities, max_sentence_words=10**9), asr_raws, asr_calls),
+        "windowing (default)": run_config("", layered, asr_raws, asr_calls),
+    }
+    print("ASR-style robustness (same test calls, punctuation removed, Layer 1+2):")
+    for name, r in asr.items():
+        tr = r["tier_recall"]
+        print(f"  {name:<20} hard={fmt(tr.get('hard'))}  critical recall={fmt(r['critical_recall'])}")
+    print()
     print(f"Layer 1+2 BATCHED (256 calls/batch): {batch_cps:,.0f} calls/s -> 100k in {100_000 / batch_cps:.0f}s "
           f"(verdicts identical to per-call mode)")
     print(f"Env: Python {platform.python_version()} on {platform.system()} ({platform.machine()}), single thread")
@@ -114,6 +133,7 @@ def main() -> None:
     out.write_text(json.dumps({
         "train_calls": args.train, "test_calls": args.test, "python": platform.python_version(),
         "layer12_batched_calls_per_sec": batch_cps,
+        "asr_style": {k: {"hard_recall": v["tier_recall"].get("hard"), "critical_recall": v["critical_recall"]} for k, v in asr.items()},
         "configs": [{
             "name": r["name"],
             "policies": {p: {"precision": c.precision, "recall": c.recall, "f1": c.f1, "tp": c.tp, "fp": c.fp, "fn": c.fn}
