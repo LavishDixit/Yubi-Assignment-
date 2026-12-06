@@ -6,7 +6,7 @@
 
 **GitHub Repository Link:** https://github.com/LavishDixit/Yubi-Assignment-
 
-**Target Commit Hash:** FILL_AFTER_FINAL_COMMIT (last code commit; later commits edit only this header)
+**Target Commit Hash:** 3ae8ec0b7db143d5eb2c594a3c5f155453bedf3c (last code commit; later commit changes only docs)
 
 ## 1. Problem Definition
 Audit transcripts of autonomous voice agents (100,000 calls/day) for policy violations. A missed critical violation (OTP requests, threats, ignored do-not-call) costs far more than a false alarm, so critical recall comes first, and an unauditable call must never pass silently.

@@ -66,7 +66,6 @@ src/eval/        metrics.py, run_eval.py, bench_pipeline.py, eval_labeled.py
 src/demo.py      end-to-end demo
 src/cli.py       audit a JSON file of calls
 src/report.py    static HTML report from the SQLite store
-.github/         CI: pytest + docker build + docker run
 tests/           rule, synthetic/metrics, Layer 2, Layer 3/judge, pipeline/storage, robustness/report tests
 data/            labelled sample calls
 ```
